@@ -70,6 +70,10 @@ export const TELAS: Tela[] = [
   { chave: 'ocorrencias', nome: 'Faltas e sobras', grupo: 'Estoque', rota: '/faltas-sobras', acoes: ['ver', 'lancar', 'aprovar', 'excluir'],
     descricao: 'O que faltou e o que voltou sobrando. "Aprovar" libera a falta e valida a sobra pelo código do produto.', migrada: true },
 
+  { chave: 'margens', nome: 'Margem por entrada', grupo: 'Compras', rota: '/margens', acoes: ['ver', 'importar'],
+    descricao: 'Lê o relatório 227 do WinThor (Ficha Técnica por Fornecedor) e mostra, a cada entrada nova, '
+      + 'se a margem (MC), o custo e o preço de venda mudaram em relação à entrada anterior.', migrada: true },
+
   { chave: 'cadastros', nome: 'Cadastros', grupo: 'Administração', rota: '/cadastros', acoes: ['ver', 'editar'],
     descricao: 'Tabela de premiação e tipo de operação de cada pessoa.' },
   { chave: 'config', nome: 'Configurações', grupo: 'Administração', rota: '/configuracoes', acoes: ['ver', 'editar'],

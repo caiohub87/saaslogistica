@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  ArrowRight, Boxes, CalendarClock, ClipboardList, Construction, LayoutGrid, Package, Settings2, Target,
+  ArrowRight, Boxes, CalendarClock, ClipboardList, Construction, LayoutGrid, Package, Percent, Settings2, Target,
   TrendingUp, Users,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -251,6 +251,7 @@ const ICONE_GRUPO: Record<string, typeof Target> = {
   'Estoque': Boxes,
   'Administração': Settings2,
   'Pessoal': ClipboardList,
+  'Compras': Percent,
 };
 
 function IconeGrupo({ grupo }: { grupo: string }) {

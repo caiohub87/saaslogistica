@@ -2,7 +2,7 @@
 
 import {
   Award, BarChart3, Camera, CalendarClock, CalendarRange, ChevronsUpDown, ClipboardCheck, Database,
-  FlaskConical, History, House, LayoutGrid, LogOut, Moon, PackageOpen, PackageX, PieChart, Printer,
+  FlaskConical, History, House, LayoutGrid, LogOut, Moon, PackageOpen, PackageX, Percent, PieChart, Printer,
   RotateCcw, Settings, ShieldCheck, Sun, Target, Trophy, Truck, Users, Wallet,
 } from 'lucide-react';
 import Image from 'next/image';
@@ -33,6 +33,7 @@ export const ICONE_TELA: Record<string, typeof House> = {
   reentregafoto: Camera,
   validade: CalendarClock,
   ocorrencias: PackageX,
+  margens: Percent,
   cadastros: Database,
   config: Settings,
   toners: Printer,
