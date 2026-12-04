@@ -33,6 +33,29 @@ export interface LinhaMargem {
   pv: number | null;
   /** "MC:" — margem de contribuição, em % */
   mc: number | null;
+  /** "Estoque > Disp." — estoque disponível (na unidade do relatório; pode ser fração de caixa) */
+  estoque?: number | null;
+  /** "Estoque > Dias" — quantos dias o estoque cobre no giro atual */
+  dias_estoque?: number | null;
+  /** "Média Giro > Dia" — saída média por dia */
+  giro_dia?: number | null;
+  /** "Qt.Cx" — unidades por caixa (para traduzir 0,5 cx em unidades) */
+  qt_cx?: number | null;
+  /** "Pedidos Pendentes (Compra)" — compra em aberto para o produto */
+  pedidos_pendentes?: number | null;
+}
+
+/**
+ * Produto marcado para desativar: o cadastro termina com "*" (às vezes "**").
+ * Só pode ser desativado de fato quando o estoque zerar.
+ */
+export const marcadoDesativar = (descricao: string) => /\*+\s*$/.test(descricao);
+
+export type SituacaoDesativar = 'pode' | 'aguardando' | 'sem-estoque-lido';
+
+export function situacaoDesativar(l: Pick<LinhaMargem, 'estoque'>): SituacaoDesativar {
+  if (l.estoque == null) return 'sem-estoque-lido';
+  return l.estoque <= 0 ? 'pode' : 'aguardando';
 }
 
 export interface CabecalhoRelatorio {
@@ -69,6 +92,12 @@ const COL = {
   valor: [258, 284],         // "144,98" (cima) / "106,11" (linha da data)
   data: [282, 300],          // "30/11/26"
   qtde: [292, 316],          // "20" / "1.584" (número grande começa mais à esquerda)
+  // linha "Dia" (às vezes na mesma altura do código): giro | ideal | disp. | dias
+  giroDia: [458, 490],       // "0,22"
+  disp: [505, 550],          // "18,00000"
+  dias: [550, 575],          // "82"
+  pedidos: [575, 600],       // "0,00" — pedidos pendentes de compra
+  qtCx: [70, 84],            // "24", na linha "21 | 24 | CX"
 } as const;
 
 const dentro = (x: number, [a, b]: readonly [number, number]) => x >= a && x < b;
@@ -145,6 +174,17 @@ export function lerPagina(pedacos: Pedaco[]): { linhas: LinhaMargem[]; emitido_e
       ?? ps.find((p) => Math.abs(p.y - anc.y) <= 2 && dentro(p.x, COL.embalagem));
     const upc = bloco.find((p) => dentro(p.x, COL.ultPComp) && numBR(p.s) != null);
 
+    // estoque: na linha do rótulo "Dia" (a da média de giro), por posição
+    const rotDia = bloco.find((p) => p.s === 'Dia');
+    const naLinhaDia = (col: readonly [number, number]) => rotDia
+      ? numBR(bloco.find((p) => Math.abs(p.y - rotDia.y) <= 2 && dentro(p.x, col) && numBR(p.s) != null)?.s)
+      : null;
+    // unidades por caixa: o número logo antes do "CX" (ou UN, FD...) da 2ª linha
+    const rotEmb = bloco.find((p) => p.x > 80 && p.x < 95 && /^[A-Z]{2,3}$/.test(p.s));
+    const qtCx = rotEmb
+      ? numBR(bloco.find((p) => Math.abs(p.y - rotEmb.y) <= 2 && dentro(p.x, COL.qtCx))?.s)
+      : null;
+
     linhas.push({
       codigo,
       descricao: descricao.replace(/\s+/g, ' ').trim(),
@@ -158,6 +198,11 @@ export function lerPagina(pedacos: Pedaco[]): { linhas: LinhaMargem[]; emitido_e
       ult_preco_compra: numBR(upc?.s),
       pv: depois('PV:'),
       mc: depois('MC:'),
+      estoque: naLinhaDia(COL.disp),
+      dias_estoque: naLinhaDia(COL.dias),
+      giro_dia: naLinhaDia(COL.giroDia),
+      qt_cx: qtCx,
+      pedidos_pendentes: naLinhaDia(COL.pedidos),
     });
   });
 
@@ -313,6 +358,8 @@ export function linhasParaGravar(
         fornecedor_cod: l.fornecedor_cod, fornecedor: l.fornecedor, embalagem: l.embalagem,
         data_entrada: l.data_entrada, valor_entrada: l.valor_entrada, valor_entrada_bruto: l.valor_entrada_bruto,
         qtde_entrada: l.qtde_entrada, ult_preco_compra: l.ult_preco_compra, pv: l.pv, mc: l.mc,
+        estoque: l.estoque ?? null, dias_estoque: l.dias_estoque ?? null, giro_dia: l.giro_dia ?? null,
+        qt_cx: l.qt_cx ?? null, pedidos_pendentes: l.pedidos_pendentes ?? null,
         visto_em: ja?.visto_em ?? emitido_em,
         atualizado_em: emitido_em,
       }];

@@ -1,19 +1,23 @@
 'use client';
 
 import {
-  ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, FileUp, Loader2, Percent, Search, Sparkles,
+  AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, CircleCheck, FileUp, Hourglass, Loader2,
+  Percent, Search, Sparkles,
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
-  comparar, historicoDemo, LIMIAR_MC, lerPdfMargens, linhasParaGravar, situacaoDoHistorico,
-  type ComparacaoMargem, type EntradaMargem,
+  comparar, historicoDemo, LIMIAR_MC, lerPdfMargens, linhasParaGravar, marcadoDesativar, situacaoDesativar,
+  situacaoDoHistorico, type ComparacaoMargem, type EntradaMargem,
 } from '@/lib/margens';
 import { getSupabase } from '@/lib/supabase';
 import { useSessao } from '@/providers/SessionProvider';
 import { cn } from '@/utils/cn';
 
-type Filtro = 'novas' | 'mudou' | 'todos';
+type Filtro = 'novas' | 'mudou' | 'desativar' | 'todos';
+
+/** Colunas que vieram no SQL 33: se o banco não tem, o erro cita uma delas. */
+const COLUNAS_33 = /estoque|dias_estoque|giro_dia|qt_cx|pedidos_pendentes/i;
 
 const fmtN = (n: number | null | undefined, casas = 2) =>
   n == null ? '—' : n.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
@@ -127,7 +131,8 @@ export default function MargensPage() {
       setFiltro(novas ? 'novas' : 'todos');
     } catch (e) {
       const m = (e as { message?: string }).message ?? String(e);
-      setErro('Não consegui ler: ' + m + (/relation|does not exist|schema cache/i.test(m) ? ' — rode o SQL 32_margens.sql no Supabase.'
+      setErro('Não consegui ler: ' + m + (COLUNAS_33.test(m) ? ' — rode o SQL 33_margens_estoque.sql no Supabase.'
+        : /relation|does not exist|schema cache/i.test(m) ? ' — rode o SQL 32_margens.sql no Supabase.'
         : /permission|policy|row-level/i.test(m) ? ' — seu acesso não permite importar.' : ''));
     }
     setLendo(null);
@@ -153,21 +158,32 @@ export default function MargensPage() {
 
   const kpi = useMemo(() => {
     const novas = itens.filter(ehNova);
+    const desat = itens.filter((c) => marcadoDesativar(c.atual.descricao));
     return {
       produtos: itens.length,
       novas: novas.length,
       caiu: novas.filter((c) => c.dMc != null && c.dMc <= -LIMIAR_MC).length,
       subiu: novas.filter((c) => c.dMc != null && c.dMc >= LIMIAR_MC).length,
+      desativar: desat.length,
+      podeDesativar: desat.filter((c) => situacaoDesativar(c.atual) === 'pode').length,
+      comPedido: desat.filter((c) => (c.atual.pedidos_pendentes ?? 0) > 0).length,
     };
   }, [itens]);
 
   const visiveis = useMemo(() => {
     const q = busca.trim().toLowerCase();
     return itens
-      .filter((c) => filtro === 'todos' || (filtro === 'novas' ? ehNova(c) : mudou(c)))
+      .filter((c) => filtro === 'todos'
+        || (filtro === 'novas' ? ehNova(c) : filtro === 'mudou' ? mudou(c) : marcadoDesativar(c.atual.descricao)))
       .filter((c) => !fornecedor || c.atual.fornecedor === fornecedor)
       .filter((c) => !q || c.atual.codigo.includes(q) || c.atual.descricao.toLowerCase().includes(q))
       .sort((a, b) => {
+        if (filtro === 'desativar') {
+          // primeiro o que já pode sair (estoque zero), depois do menor estoque ao maior
+          const pa = situacaoDesativar(a.atual) === 'pode' ? 0 : 1, pb = situacaoDesativar(b.atual) === 'pode' ? 0 : 1;
+          if (pa !== pb) return pa - pb;
+          return (a.atual.estoque ?? Infinity) - (b.atual.estoque ?? Infinity);
+        }
         const na = ehNova(a) ? 0 : 1, nb = ehNova(b) ? 0 : 1;
         if (na !== nb) return na - nb;
         return Math.abs(b.dMc ?? 0) - Math.abs(a.dMc ?? 0);
@@ -233,11 +249,39 @@ export default function MargensPage() {
             <Kpi rotulo="Margem subiu" valor={kpi.subiu} nota={`≥ ${fmtN(LIMIAR_MC, 1)} p.p. nas entradas novas`} destaque="text-ok-600" />
           </div>
 
+          {kpi.desativar > 0 && (
+            <button type="button" onClick={() => { setFiltro('desativar'); setLimite(200); }}
+              className="painel sombra elevar mb-4 flex w-full flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl p-4 text-left">
+              <span className="flex items-center gap-3">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-ouro-100 text-[18px] font-bold text-ouro-700">*</span>
+                <span>
+                  <span className="block text-[14px] font-semibold">{kpi.desativar} itens marcados para desativar</span>
+                  <span className="block text-[12px] txt-fraco">Descrição terminada em &quot;*&quot; · só podem sair com o estoque zerado</span>
+                </span>
+              </span>
+              <span className="flex items-center gap-2 text-[13px]">
+                <CircleCheck aria-hidden className="size-4 text-ok-600" />
+                <b className="text-ok-600">{kpi.podeDesativar}</b> já podem ser desativados
+              </span>
+              <span className="flex items-center gap-2 text-[13px]">
+                <Hourglass aria-hidden className="size-4 text-ouro-600" />
+                <b>{kpi.desativar - kpi.podeDesativar}</b> aguardando o estoque zerar
+              </span>
+              {kpi.comPedido > 0 && (
+                <span className="flex items-center gap-2 text-[13px] font-semibold text-erro-600">
+                  <AlertTriangle aria-hidden className="size-4" /> {kpi.comPedido} com pedido de compra em aberto
+                </span>
+              )}
+              <span className="ml-auto text-[12.5px] font-semibold text-marinho-500">Ver lista →</span>
+            </button>
+          )}
+
           <section className="painel sombra rounded-2xl p-4">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               {([
                 ['novas', `Entradas novas (${kpi.novas})`],
                 ['mudou', 'Margem mudou'],
+                ['desativar', `A desativar (${kpi.desativar})`],
                 ['todos', 'Todos'],
               ] as const).map(([id, nome]) => (
                 <button key={id} type="button" onClick={() => { setFiltro(id); setLimite(200); }}
@@ -257,7 +301,9 @@ export default function MargensPage() {
               </label>
             </div>
 
-            {!visiveis.length ? (
+            {filtro === 'desativar' && visiveis.length > 0 ? (
+              <TabelaDesativar itens={visiveis} />
+            ) : !visiveis.length ? (
               <p className="py-10 text-center text-sm txt-fraco">
                 {filtro === 'novas'
                   ? 'Nenhuma entrada nova na última leitura. Se esta foi a primeira, ela montou a base: a comparação aparece a partir da próxima.'
@@ -286,6 +332,7 @@ export default function MargensPage() {
                             className="cursor-pointer border-b borda align-top">
                             <td className="px-3 py-2.5">
                               <span className="font-semibold">{a.descricao}</span>
+                              {marcadoDesativar(a.descricao) && <Selo cls="ml-1.5 bg-ouro-100 text-ouro-700">A DESATIVAR</Selo>}
                               <span className="block text-[11.5px] txt-fraco">{a.codigo} · {a.fornecedor ?? '—'}</span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-2.5">
@@ -344,6 +391,76 @@ export default function MargensPage() {
           </section>
         </>
       )}
+    </div>
+  );
+}
+
+const fmtEstoque = (cx: number | null | undefined, qtCx: number | null | undefined) => {
+  if (cx == null) return '—';
+  const casas = Number.isInteger(cx) ? 0 : 2;
+  const un = qtCx ? Math.round(cx * qtCx) : null;
+  return `${fmtN(cx, casas)} cx${un != null && !Number.isInteger(cx) ? ` (${un.toLocaleString('pt-BR')} un)` : ''}`;
+};
+
+/**
+ * Itens com "*": o estoque decide se já podem ser desativados.
+ * Pedido de compra em aberto num item que vai sair é sinal de erro — destaca.
+ */
+function TabelaDesativar({ itens }: { itens: ComparacaoMargem[] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-[13px]">
+        <thead>
+          <tr className="text-left">
+            <Th>Produto</Th>
+            <Th direita>Estoque disponível</Th>
+            <Th direita>Dias de estoque</Th>
+            <Th direita>Saída/dia</Th>
+            <Th direita>Última entrada</Th>
+            <Th>Situação</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {itens.map(({ atual: a }) => {
+            const s = situacaoDesativar(a);
+            const pedido = (a.pedidos_pendentes ?? 0) > 0;
+            return (
+              <tr key={a.codigo} className="border-b borda align-top">
+                <td className="px-3 py-2.5">
+                  <span className="font-semibold">{a.descricao}</span>
+                  <span className="block text-[11.5px] txt-fraco">{a.codigo} · {a.fornecedor ?? '—'}</span>
+                </td>
+                <td className={cn('whitespace-nowrap px-3 py-2.5 text-right tabular-nums font-semibold', s === 'pode' && 'text-ok-600')}>
+                  {fmtEstoque(a.estoque, a.qt_cx)}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
+                  {a.dias_estoque ? `${fmtN(a.dias_estoque, 0)} dias` : '—'}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{fmtN(a.giro_dia)}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right txt-fraco">{fmtData(a.data_entrada)}</td>
+                <td className="whitespace-nowrap px-3 py-2.5">
+                  {s === 'pode' ? (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-ok-500/12 px-2 py-0.5 text-[11.5px] font-bold text-ok-600">
+                      <CircleCheck aria-hidden className="size-3.5" /> Pode desativar
+                    </span>
+                  ) : s === 'aguardando' ? (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-ouro-100 px-2 py-0.5 text-[11.5px] font-bold text-ouro-700">
+                      <Hourglass aria-hidden className="size-3.5" /> Aguardando zerar
+                    </span>
+                  ) : (
+                    <span className="text-[11.5px] txt-fraco">Estoque não lido</span>
+                  )}
+                  {pedido && (
+                    <span className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-erro-600">
+                      <AlertTriangle aria-hidden className="size-3" /> pedido de compra em aberto ({fmtN(a.pedidos_pendentes, 0)})
+                    </span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
