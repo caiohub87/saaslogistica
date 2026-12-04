@@ -166,6 +166,9 @@ export default function MargensPage() {
       subiu: novas.filter((c) => c.dMc != null && c.dMc >= LIMIAR_MC).length,
       desativar: desat.length,
       podeDesativar: desat.filter((c) => situacaoDesativar(c.atual) === 'pode').length,
+      aguardando: desat.filter((c) => situacaoDesativar(c.atual) === 'aguardando').length,
+      // gravados antes de a tela guardar o estoque (ou SQL 33 rodado depois da leitura)
+      semEstoque: desat.filter((c) => situacaoDesativar(c.atual) === 'sem-estoque-lido').length,
       comPedido: desat.filter((c) => (c.atual.pedidos_pendentes ?? 0) > 0).length,
     };
   }, [itens]);
@@ -265,8 +268,13 @@ export default function MargensPage() {
               </span>
               <span className="flex items-center gap-2 text-[13px]">
                 <Hourglass aria-hidden className="size-4 text-ouro-600" />
-                <b>{kpi.desativar - kpi.podeDesativar}</b> aguardando o estoque zerar
+                <b>{kpi.aguardando}</b> aguardando o estoque zerar
               </span>
+              {kpi.semEstoque > 0 && (
+                <span className="flex items-center gap-2 text-[13px] font-semibold text-ouro-700">
+                  <AlertTriangle aria-hidden className="size-4" /> {kpi.semEstoque} sem estoque lido — suba o PDF de novo
+                </span>
+              )}
               {kpi.comPedido > 0 && (
                 <span className="flex items-center gap-2 text-[13px] font-semibold text-erro-600">
                   <AlertTriangle aria-hidden className="size-4" /> {kpi.comPedido} com pedido de compra em aberto
@@ -302,7 +310,19 @@ export default function MargensPage() {
             </div>
 
             {filtro === 'desativar' && visiveis.length > 0 ? (
-              <TabelaDesativar itens={visiveis} />
+              <>
+                {kpi.semEstoque > 0 && (
+                  <div className="mb-3 flex items-start gap-2 rounded-xl bg-ouro-100 px-4 py-3 text-[13px] text-ouro-700">
+                    <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+                    <span>
+                      <b>{kpi.semEstoque} item(ns) sem estoque lido.</b> A leitura gravada é de antes de a tela guardar o
+                      estoque. Suba o PDF de novo — pode ser o mesmo arquivo: a mesma emissão não cria entrada nova, só
+                      preenche o estoque que faltou.
+                    </span>
+                  </div>
+                )}
+                <TabelaDesativar itens={visiveis} />
+              </>
             ) : !visiveis.length ? (
               <p className="py-10 text-center text-sm txt-fraco">
                 {filtro === 'novas'
