@@ -1,6 +1,6 @@
 'use client';
 
-import { BarChart3, Boxes, Eye, EyeOff, FlaskConical, Loader2, LogIn, ShieldCheck } from 'lucide-react';
+import { BarChart3, Boxes, Eye, EyeOff, FlaskConical, Loader2, LogIn, MailCheck, Send, ShieldCheck } from 'lucide-react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -17,10 +17,43 @@ export default function EntrarPage() {
   const [verSenha, setVerSenha] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  /** "Esqueci minha senha": o mesmo cartão vira o pedido do link por e-mail */
+  const [esqueci, setEsqueci] = useState(false);
+  const [linkEnviado, setLinkEnviado] = useState(false);
 
   useEffect(() => {
     if (!carregando && usuario) router.replace('/');
   }, [carregando, usuario, router]);
+
+  // /entrar?esqueci=1 — vindo de "Pedir um link novo" na página de redefinição
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lê o endereço só na montagem
+    if (new URLSearchParams(window.location.search).get('esqueci')) setEsqueci(true);
+  }, []);
+
+  function trocarModo(v: boolean) {
+    setEsqueci(v); setErro(null); setLinkEnviado(false);
+  }
+
+  /**
+   * Pede o link de redefinição. A resposta é a mesma exista ou não o e-mail:
+   * dizer "esse e-mail não existe" ajudaria quem está tentando adivinhar contas.
+   */
+  async function pedirLink(sb: NonNullable<ReturnType<typeof getSupabase>>) {
+    const alvo = email.trim();
+    if (!/^\S+@\S+\.\S+$/.test(alvo)) { setErro('Digite o seu e-mail.'); return; }
+    setEnviando(true);
+    const { error } = await sb.auth.resetPasswordForEmail(alvo, {
+      redirectTo: `${window.location.origin}/redefinir-senha`,
+    });
+    setEnviando(false);
+    if (error && /rate limit|too many|security purposes/i.test(error.message)) {
+      setErro('Muitos pedidos seguidos. Aguarde alguns minutos e tente de novo.');
+      return;
+    }
+    // outros erros (inclusive e-mail inexistente) caem na mesma mensagem genérica
+    setLinkEnviado(true);
+  }
 
   async function entrar(e: React.FormEvent) {
     e.preventDefault();
@@ -28,6 +61,7 @@ export default function EntrarPage() {
 
     const sb = getSupabase();
     if (!sb) { setErro('Banco não configurado: falta preencher o .env.local.'); return; }
+    if (esqueci) { await pedirLink(sb); return; }
 
     setEnviando(true);
     const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password: senha });
@@ -92,8 +126,10 @@ export default function EntrarPage() {
         <div className="mb-7">
           <Image src="/dilnor-logo.png" alt="" width={56} height={56}
             className="mb-5 rounded-2xl bg-white p-1.5 ring-1 ring-black/5 sombra lg:hidden" priority />
-          <h1 className="text-[26px] font-semibold tracking-tight">Entrar</h1>
-          <p className="mt-1 text-sm txt-fraco">Use seu usuário para continuar.</p>
+          <h1 className="text-[26px] font-semibold tracking-tight">{esqueci ? 'Recuperar senha' : 'Entrar'}</h1>
+          <p className="mt-1 text-sm txt-fraco">
+            {esqueci ? 'Mandamos um link para o seu e-mail para você criar uma senha nova.' : 'Use seu usuário para continuar.'}
+          </p>
         </div>
 
         <form onSubmit={entrar} noValidate className="painel sombra-lg rounded-2xl p-6">
@@ -105,6 +141,17 @@ export default function EntrarPage() {
             className="painel-2 mb-4 w-full rounded-xl border borda px-3.5 py-2.5 text-sm outline-none focus:border-marinho-500"
           />
 
+          {esqueci ? (
+            linkEnviado && (
+              <p className="flex items-start gap-2 rounded-xl bg-ok-500/10 px-3.5 py-2.5 text-[13px] text-ok-600">
+                <MailCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  Se este e-mail estiver cadastrado, o link chega em alguns minutos. Confira também o spam.
+                  O link vale por 1 hora.
+                </span>
+              </p>
+            )
+          ) : (<>
           <label htmlFor="senha" className="mb-1 block text-[13px] font-semibold">Senha</label>
           <div className="relative mb-1">
             <input
@@ -120,6 +167,11 @@ export default function EntrarPage() {
               {verSenha ? <EyeOff aria-hidden className="size-4.5" /> : <Eye aria-hidden className="size-4.5" />}
             </button>
           </div>
+          <button type="button" onClick={() => trocarModo(true)}
+            className="mt-1 text-[12.5px] font-semibold text-marinho-500 hover:underline">
+            Esqueci minha senha
+          </button>
+          </>)}
 
           {erro && (
             <p role="alert" className="mt-3 rounded-xl bg-erro-500/10 px-3.5 py-2.5 text-sm text-erro-600">{erro}</p>
@@ -129,9 +181,18 @@ export default function EntrarPage() {
             type="submit" disabled={enviando}
             className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-marinho-800 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-marinho-900 disabled:opacity-60"
           >
-            {enviando ? <Loader2 aria-hidden className="size-4.5 animate-spin" /> : <LogIn aria-hidden className="size-4.5" />}
-            {enviando ? 'Entrando…' : 'Entrar'}
+            {enviando ? <Loader2 aria-hidden className="size-4.5 animate-spin" />
+              : esqueci ? <Send aria-hidden className="size-4.5" /> : <LogIn aria-hidden className="size-4.5" />}
+            {esqueci
+              ? (enviando ? 'Enviando…' : linkEnviado ? 'Enviar de novo' : 'Enviar link')
+              : (enviando ? 'Entrando…' : 'Entrar')}
           </button>
+          {esqueci && (
+            <button type="button" onClick={() => trocarModo(false)}
+              className="mt-3 w-full text-center text-[12.5px] font-semibold txt-fraco hover:underline">
+              Voltar para a entrada
+            </button>
+          )}
 
           {!supabaseConfigurado && (
             <p className="mt-4 rounded-xl bg-ouro-100 px-3.5 py-2.5 text-[12.5px] text-ouro-700">
@@ -140,7 +201,7 @@ export default function EntrarPage() {
             </p>
           )}
 
-          {demoDisponivel && (
+          {demoDisponivel && !esqueci && (
             <div className="mt-5 border-t borda pt-4">
               <button
                 type="button" onClick={() => void entrarDemo()}
@@ -158,7 +219,7 @@ export default function EntrarPage() {
         </form>
 
         <p className="mt-4 text-center text-[12px] txt-fraco">
-          Esqueceu a senha? Procure o administrador do sistema.
+          Sem e-mail cadastrado? Peça ao administrador uma senha provisória.
         </p>
       </div>
       </div>

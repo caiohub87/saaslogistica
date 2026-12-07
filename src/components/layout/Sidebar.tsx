@@ -2,7 +2,7 @@
 
 import {
   Award, BarChart3, Camera, CalendarClock, CalendarRange, ChevronsUpDown, ClipboardCheck, Database,
-  FlaskConical, History, House, LayoutGrid, LogOut, Moon, PackageOpen, PackageX, Percent, PieChart, Printer,
+  FlaskConical, History, House, KeyRound, LayoutGrid, LogOut, Moon, PackageOpen, PackageX, Percent, PieChart, Printer,
   RotateCcw, Settings, ShieldCheck, Sun, Target, Trophy, Truck, Users, Wallet,
 } from 'lucide-react';
 import Image from 'next/image';
@@ -157,6 +157,13 @@ export function Sidebar() {
               {escuro ? <Sun aria-hidden className="size-4" /> : <Moon aria-hidden className="size-4" />}
               {escuro ? 'Usar tema claro' : 'Usar tema escuro'}
             </button>
+            {!demo && (
+              <Link href="/minha-senha" role="menuitem" onClick={() => setMenuUsuario(false)}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] hover:bg-white/5 hover:text-white">
+                <KeyRound aria-hidden className="size-4" />
+                Trocar minha senha
+              </Link>
+            )}
             <button type="button" role="menuitem" onClick={() => void sair()}
               className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-red-300 hover:bg-red-500/10">
               <LogOut aria-hidden className="size-4" />

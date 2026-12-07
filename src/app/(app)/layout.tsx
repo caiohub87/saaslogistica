@@ -1,7 +1,8 @@
 'use client';
 
-import { FlaskConical, Loader2, ShieldAlert } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { FlaskConical, Loader2, LogOut, ShieldAlert } from 'lucide-react';
+import Image from 'next/image';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
 import { BarraTopo, Sidebar } from '@/components/layout/Sidebar';
@@ -14,12 +15,19 @@ import { useSessao } from '@/providers/SessionProvider';
  * O bloqueio de verdade é a RLS no banco — isto aqui só evita telas quebradas.
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  const { carregando, usuario, erro, demo } = useSessao();
+  const { carregando, usuario, erro, demo, sair } = useSessao();
   const router = useRouter();
+  const caminho = usePathname();
+  // senha provisória (SQL 34): nada além da troca de senha até ela ser feita
+  const trocaObrigatoria = !!usuario?.trocar_senha && !demo;
 
   useEffect(() => {
     if (!carregando && !usuario && !erro) router.replace('/entrar');
   }, [carregando, usuario, erro, router]);
+
+  useEffect(() => {
+    if (trocaObrigatoria && caminho !== '/minha-senha') router.replace('/minha-senha');
+  }, [trocaObrigatoria, caminho, router]);
 
   if (carregando) {
     return (
@@ -52,6 +60,25 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   if (!usuario) return null;
+
+  if (trocaObrigatoria) {
+    // sem menu: a única saída é trocar a senha (ou sair)
+    return (
+      <div className="min-h-dvh">
+        <header className="flex items-center gap-3 border-b borda px-5 py-3">
+          <Image src="/dilnor-logo.png" alt="" width={34} height={34} className="rounded-lg bg-white p-0.5" />
+          <span className="text-[14px] font-semibold">Gestão Logística</span>
+          <button type="button" onClick={() => void sair()}
+            className="ml-auto flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold txt-fraco hover:text-erro-600">
+            <LogOut aria-hidden className="size-4" /> Sair
+          </button>
+        </header>
+        <main id="conteudo" className="px-4 py-8">
+          {caminho === '/minha-senha' ? children : null}
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh">

@@ -12,6 +12,8 @@ export interface Usuario {
   admin: boolean;
   ativo: boolean;
   criado_em: string;
+  /** SQL 34: true = precisa trocar a senha (provisória) antes de usar o sistema */
+  trocar_senha?: boolean;
 }
 
 export interface UsuarioPermissao {

@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Check, Loader2, Save, ShieldCheck, UserCog, UserPlus, Users } from 'lucide-react';
+import { AlertTriangle, Check, KeyRound, Loader2, Save, ShieldCheck, UserCog, UserPlus, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { getSupabase } from '@/lib/supabase';
@@ -35,6 +35,8 @@ export default function UsuariosPage() {
   const [salvando, setSalvando] = useState(false);
   const [liberando, setLiberando] = useState<string | null>(null);
   const [nomes, setNomes] = useState<Record<string, string>>({});
+  /** por pendente: pedir a troca da senha provisória no 1º acesso (padrão: sim) */
+  const [semTroca, setSemTroca] = useState<Record<string, boolean>>({});
   const [msg, setMsg] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -131,13 +133,35 @@ export default function UsuariosPage() {
     const sb = getSupabase();
     if (!sb || !eu) return;
     setLiberando(p.id); setErro(null); setMsg(null);
-    const { error } = await sb.from('usuarios').insert({
-      id: p.id, unidade: eu.unidade, nome, admin: false, ativo: true,
+    const trocar = !semTroca[p.id];
+    let { error } = await sb.from('usuarios').insert({
+      id: p.id, unidade: eu.unidade, nome, admin: false, ativo: true, trocar_senha: trocar,
     });
+    // sem o SQL 34 a coluna não existe: libera assim mesmo e avisa
+    if (error && /trocar_senha/i.test(error.message)) {
+      ({ error } = await sb.from('usuarios').insert({ id: p.id, unidade: eu.unidade, nome, admin: false, ativo: true }));
+      if (!error) setErro('Liberado, mas sem pedir a troca de senha — rode o SQL 34_senhas.sql no Supabase.');
+    }
     setLiberando(null);
     if (error) { setErro(error.message); return; }
     setMsg(`${nome} liberado(a). Agora marque os acessos dela abaixo.`);
     await carregar();
+  }
+
+  /** Marca/desmarca "trocar a senha no próximo acesso" (ex.: depois de resetar no Supabase). */
+  async function alternarTroca(u: Usuario) {
+    const sb = getSupabase();
+    if (!sb) return;
+    const novo = !u.trocar_senha;
+    const { error } = await sb.from('usuarios').update({ trocar_senha: novo }).eq('id', u.id);
+    if (error) {
+      setErro(error.message + (/trocar_senha/i.test(error.message) ? ' — rode o SQL 34_senhas.sql no Supabase.' : ''));
+      return;
+    }
+    setLista((l) => l.map((x) => (x.id === u.id ? { ...x, trocar_senha: novo } : x)));
+    setMsg(novo
+      ? `${u.nome} vai ter que trocar a senha no próximo acesso.`
+      : `Pedido de troca de senha de ${u.nome} cancelado.`);
   }
 
   async function alternarAtivo(u: Usuario) {
@@ -195,6 +219,11 @@ export default function UsuariosPage() {
                   placeholder="Nome da pessoa"
                   className="painel min-w-40 rounded-lg border borda px-2.5 py-1.5 text-[12.5px] outline-none focus:border-marinho-500"
                 />
+                <label className="flex items-center gap-1.5 text-[12px] txt-fraco" title="Recomendado quando você criou o login com uma senha provisória">
+                  <input type="checkbox" checked={!semTroca[p.id]}
+                    onChange={(e) => setSemTroca((s) => ({ ...s, [p.id]: !e.target.checked }))} />
+                  pedir troca de senha no 1º acesso
+                </label>
                 <button
                   type="button" onClick={() => void liberar(p)} disabled={liberando === p.id || !podeEditar}
                   className="flex items-center gap-1.5 rounded-lg bg-marinho-800 px-3 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50"
@@ -261,8 +290,9 @@ export default function UsuariosPage() {
           <div className="mt-3 flex items-start gap-2 rounded-xl painel-2 p-3 text-[11.5px] txt-fraco">
             <UserPlus aria-hidden className="mt-0.5 size-4 shrink-0" />
             <span>
-              Para adicionar alguém: crie o login em <b>Supabase → Authentication → Users</b>. A pessoa
-              aparece em &quot;Aguardando liberação&quot; no topo desta tela.
+              Para adicionar alguém: crie o login em <b>Supabase → Authentication → Users → Add user</b>,
+              com uma senha provisória e &quot;Auto Confirm User&quot; marcado. A pessoa aparece em
+              &quot;Aguardando liberação&quot; no topo desta tela, e troca a senha no primeiro acesso.
             </span>
           </div>
         </aside>
@@ -301,6 +331,17 @@ export default function UsuariosPage() {
                     <option value="">escolher…</option>
                     {PERFIS.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
                   </select>
+                  <button
+                    type="button" onClick={() => void alternarTroca(pessoa)} disabled={!podeEditar || pessoa.id === eu?.id}
+                    title={pessoa.trocar_senha
+                      ? 'Clique para cancelar o pedido'
+                      : 'Depois de resetar a senha da pessoa no Supabase, peça para ela trocar no próximo acesso'}
+                    className={cn('flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-50',
+                      pessoa.trocar_senha ? 'border-ouro-500 bg-ouro-100 text-ouro-700' : 'borda')}
+                  >
+                    <KeyRound aria-hidden className="size-3.5" />
+                    {pessoa.trocar_senha ? 'Troca de senha pendente' : 'Pedir troca de senha'}
+                  </button>
                   <button
                     type="button" onClick={() => void alternarAtivo(pessoa)} disabled={!podeEditar || pessoa.id === eu?.id}
                     title={pessoa.id === eu?.id ? 'Você não pode desativar a si mesmo' : undefined}

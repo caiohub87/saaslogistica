@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, LogOut, Moon, Sun, User } from 'lucide-react';
+import { ChevronDown, KeyRound, LogOut, Moon, Sun, User } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -22,7 +22,7 @@ import { cn } from '@/utils/cn';
  * de distancia (um hamburguer esconderia a navegacao atras de dois toques).
  */
 export function TopNav() {
-  const { usuario, pode, sair } = useSessao();
+  const { usuario, pode, sair, demo } = useSessao();
   const caminho = usePathname();
   const [aberto, setAberto] = useState<string | null>(null);
   /**
@@ -246,6 +246,12 @@ export function TopNav() {
                 <Link href="/meu-desempenho" role="menuitem" className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13.5px] hover:bg-marinho-50">
                   <User aria-hidden className="size-4" />
                   Meu desempenho
+                </Link>
+              )}
+              {!demo && (
+                <Link href="/minha-senha" role="menuitem" className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13.5px] hover:bg-[var(--painel-2)]">
+                  <KeyRound aria-hidden className="size-4" />
+                  Trocar minha senha
                 </Link>
               )}
               <button
