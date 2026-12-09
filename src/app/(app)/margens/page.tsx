@@ -2,7 +2,7 @@
 
 import {
   AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, CircleCheck, FileUp, Hourglass, Loader2,
-  Percent, Search, Sparkles,
+  Percent, Printer, Search, Sparkles,
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -10,6 +10,7 @@ import {
   comparar, historicoDemo, LIMIAR_MC, lerPdfMargens, linhasParaGravar, marcadoDesativar, situacaoDesativar,
   situacaoDoHistorico, type ComparacaoMargem, type EntradaMargem,
 } from '@/lib/margens';
+import { NaTela } from '@/components/layout/NaTela';
 import { getSupabase } from '@/lib/supabase';
 import { useSessao } from '@/providers/SessionProvider';
 import { cn } from '@/utils/cn';
@@ -67,6 +68,10 @@ export default function MargensPage() {
   const [busca, setBusca] = useState('');
   const [aberto, setAberto] = useState<string | null>(null);
   const [limite, setLimite] = useState(200);
+  // impressão das alterações de margem
+  const [abrirImpressao, setAbrirImpressao] = useState(false);
+  const [escopoImp, setEscopoImp] = useState<'novas' | 'todas'>('novas');
+  const [incluirImp, setIncluirImp] = useState<'ambos' | 'caiu' | 'subiu'>('ambos');
   const arquivo = useRef<HTMLInputElement>(null);
 
   const recarregar = useCallback(async () => {
@@ -193,6 +198,28 @@ export default function MargensPage() {
       });
   }, [itens, filtro, fornecedor, busca]);
 
+  /** O que vai para a folha: escopo escolhido + fornecedor e busca da tela. */
+  const paraImprimir = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return itens
+      .filter((c) => (escopoImp === 'novas' ? c.situacao === 'nova' : true))
+      .filter((c) => !fornecedor || c.atual.fornecedor === fornecedor)
+      .filter((c) => !q || c.atual.codigo.includes(q) || c.atual.descricao.toLowerCase().includes(q))
+      .filter((c) => c.dMc != null && Math.abs(c.dMc) >= LIMIAR_MC)
+      .filter((c) => incluirImp === 'ambos' || (incluirImp === 'caiu' ? c.dMc! < 0 : c.dMc! > 0));
+  }, [itens, escopoImp, incluirImp, fornecedor, busca]);
+
+  async function imprimir() {
+    const { imprimirMargens } = await import('@/lib/imprimirMargens');
+    const partes = [escopoImp === 'novas' ? 'Entradas novas da última leitura' : 'Última entrada de cada produto'];
+    if (fornecedor) partes.push(fornecedor);
+    if (busca.trim()) partes.push(`busca "${busca.trim()}"`);
+    imprimirMargens(paraImprimir, {
+      unidade: usuario?.unidade ?? 'Dilnor', emissao: ultimaEmissao, recorte: partes.join(' · '), incluir: incluirImp,
+    });
+    setAbrirImpressao(false);
+  }
+
   if (!pode('margens', 'ver')) {
     return (
       <div className="painel sombra mx-auto max-w-md rounded-2xl p-6 text-center">
@@ -216,6 +243,12 @@ export default function MargensPage() {
             a tela compara a margem (MC), o custo e o preço de venda com a entrada anterior.
           </p>
         </div>
+        {itens.length > 0 && (
+          <button type="button" onClick={() => setAbrirImpressao(true)}
+            className="painel flex items-center gap-2 rounded-xl px-4 py-2.5 text-[13px] font-semibold">
+            <Printer aria-hidden className="size-4" /> Imprimir alterações
+          </button>
+        )}
         {(podeImportar || demo) && (
           <>
             <input ref={arquivo} type="file" accept=".pdf,application/pdf" className="hidden"
@@ -411,6 +444,51 @@ export default function MargensPage() {
           </section>
         </>
       )}
+
+      {abrirImpressao && (<NaTela>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 motion-safe:animate-surgir"
+          onClick={(e) => { if (e.target === e.currentTarget) setAbrirImpressao(false); }} role="presentation">
+          <div role="dialog" aria-modal="true" aria-label="Imprimir alterações de margem"
+            className="painel sombra-lg w-full max-w-md rounded-2xl p-5 motion-safe:animate-subir">
+            <h3 className="flex items-center gap-2 text-[16px] font-bold">
+              <Printer aria-hidden className="size-4.5 text-marinho-500" /> Imprimir alterações de margem
+            </h3>
+            <p className="mt-1 text-[12.5px] txt-fraco">
+              Sai uma folha A4 deitada com os produtos cuja margem mudou {fmtN(LIMIAR_MC, 1)} p.p. ou mais em
+              relação à entrada anterior — primeiro o que caiu, depois o que subiu.
+            </p>
+            <p className="mb-1.5 mt-4 text-[12.5px] font-semibold">Quais entradas</p>
+            <div className="flex flex-wrap gap-1.5">
+              <Opcao valor="novas" atual={escopoImp} aoEscolher={setEscopoImp}>Só as novas da última leitura</Opcao>
+              <Opcao valor="todas" atual={escopoImp} aoEscolher={setEscopoImp}>Todas</Opcao>
+            </div>
+            <p className="mb-1.5 mt-3 text-[12.5px] font-semibold">Mostrar</p>
+            <div className="flex flex-wrap gap-1.5">
+              <Opcao valor="ambos" atual={incluirImp} aoEscolher={setIncluirImp}>Caiu e subiu</Opcao>
+              <Opcao valor="caiu" atual={incluirImp} aoEscolher={setIncluirImp}>Só o que caiu</Opcao>
+              <Opcao valor="subiu" atual={incluirImp} aoEscolher={setIncluirImp}>Só o que subiu</Opcao>
+            </div>
+            {(fornecedor || busca.trim()) && (
+              <p className="mt-3 text-[12px] txt-fraco">
+                Respeita o filtro da tela: {[fornecedor, busca.trim() && `busca "${busca.trim()}"`].filter(Boolean).join(' · ')}.
+              </p>
+            )}
+            <p className="mt-3 rounded-xl painel-2 px-3 py-2 text-[13px]">
+              <b>{paraImprimir.length}</b> produto(s) vão para a folha.
+            </p>
+            <div className="mt-4 flex items-center gap-2">
+              <button type="button" onClick={() => void imprimir()} disabled={!paraImprimir.length}
+                className="flex items-center gap-2 rounded-xl bg-marinho-800 px-4 py-2.5 text-[13px] font-semibold text-white disabled:opacity-50">
+                <Printer aria-hidden className="size-4" /> Imprimir
+              </button>
+              <button type="button" onClick={() => setAbrirImpressao(false)}
+                className="rounded-xl border borda px-3 py-2.5 text-[13px] font-semibold txt-fraco">
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      </NaTela>)}
     </div>
   );
 }
@@ -482,6 +560,17 @@ function TabelaDesativar({ itens }: { itens: ComparacaoMargem[] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+function Opcao<T extends string>({ valor, atual, aoEscolher, children }: {
+  valor: T; atual: T; aoEscolher: (v: T) => void; children: React.ReactNode;
+}) {
+  return (
+    <button type="button" onClick={() => aoEscolher(valor)}
+      className={cn('rounded-lg px-3 py-1.5 text-[12.5px] font-semibold', atual === valor ? 'aba aba-on' : 'aba aba-off txt-fraco')}>
+      {children}
+    </button>
   );
 }
 

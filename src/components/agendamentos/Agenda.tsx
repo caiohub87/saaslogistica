@@ -10,6 +10,7 @@ import {
   type ConfigAgenda,
 } from '@/lib/agendamentos';
 import { fmtData } from '@/lib/inventario';
+import { NaTela } from '@/components/layout/NaTela';
 import { getSupabase } from '@/lib/supabase';
 import { useSessao } from '@/providers/SessionProvider';
 import type { Agendamento, StatusAgendamento, TipoAgendamento, UnidadeQtd } from '@/types/database';
@@ -378,7 +379,7 @@ export function Agenda({ tipo }: { tipo: TipoAgendamento }) {
         </p>
       </section>
 
-      {abrirImpressao && (
+      {abrirImpressao && (<NaTela>
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 motion-safe:animate-surgir"
           onClick={(e) => { if (e.target === e.currentTarget) setAbrirImpressao(false); }}
@@ -418,7 +419,7 @@ export function Agenda({ tipo }: { tipo: TipoAgendamento }) {
             </div>
           </div>
         </div>
-      )}
+      </NaTela>)}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
 import { fmtData } from '@/lib/inventario';
 import type { Agendamento } from '@/types/database';
 import { cn } from '@/utils/cn';
+import { NaTela } from '@/components/layout/NaTela';
 
 /**
  * Calendario mensal — a visao padrao das duas telas.
@@ -86,7 +87,7 @@ export function Calendario({ cfg, itens, mes, aoTrocarMes }: {
         })}
       </div>
 
-      {diaAberto && (
+      {diaAberto && (<NaTela>
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 motion-safe:animate-surgir"
           onClick={(e) => { if (e.target === e.currentTarget) setDiaAberto(null); }}
@@ -124,7 +125,7 @@ export function Calendario({ cfg, itens, mes, aoTrocarMes }: {
             </ul>
           </div>
         </div>
-      )}
+      </NaTela>)}
     </div>
   );
 }
